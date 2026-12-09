@@ -1,4 +1,4 @@
-# ACMECert v3.8.0
+# ACMECert v3.9.0
 [![ACMECert Test](https://github.com/skoerfgen/ACMECert/actions/workflows/ACMECert.yaml/badge.svg)](https://github.com/skoerfgen/ACMECert/actions/workflows/ACMECert.yaml)
 [![CodeQL](https://github.com/skoerfgen/ACMECert/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/skoerfgen/ACMECert/actions/workflows/github-code-scanning/codeql)
 
@@ -159,10 +159,10 @@ $ac=new ACMECert('INSERT_URL_TO_ACME_CA_DIRECTORY_HERE');
 
 #### Generate RSA Private Key
 ```php
-$key=$ac->generateRSAKey(2048);
+$key=$ac->generateRSAKey(3072);
 file_put_contents('account_key.pem',$key);
 ```
-> Equivalent to: `openssl genrsa -out account_key.pem 2048`
+> Equivalent to: `openssl genrsa -out account_key.pem 3072`
 
 #### Generate EC Private Key
 ```php
@@ -204,7 +204,7 @@ $handler=function($opts){
 };
 
 // Generate new certificate key
-$private_key=$ac->generateRSAKey(2048);
+$private_key=$ac->generateRSAKey(3072);
 
 $fullchain=$ac->getCertificateChain($private_key,$domain_config,$handler);
 file_put_contents('fullchain.pem',$fullchain);
@@ -453,7 +453,7 @@ public ACMECert::__construct ( string $ca_url = 'https://acme-v02.api.letsencryp
 
 Generate RSA private key (used as account key or private key for a certificate).
 ```php
-public string ACMECert::generateRSAKey ( int $bits = 2048 )
+public string ACMECert::generateRSAKey ( int $bits = 3072 )
 ```
 ###### Parameters
 > **`bits`**

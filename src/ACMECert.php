@@ -684,7 +684,7 @@ class ACMECert extends ACMEv2 {
 			'RANDFILE=$ENV::HOME/.rnd'."\n".
 			'[v3_ca]'."\n".
 			'[req]'."\n".
-			'default_bits=2048'."\n".
+			'default_bits=3072'."\n".
 			($domains?
 				'distinguished_name=req_distinguished_name'."\n".
 				'[req_distinguished_name]'."\n".

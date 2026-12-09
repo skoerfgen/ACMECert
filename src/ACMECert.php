@@ -376,7 +376,7 @@ class ACMECert extends ACMEv2 {
 		return $pem;
 	}
 
-	public function generateRSAKey($bits=2048){
+	public function generateRSAKey($bits=3072){
 		return $this->generateKey(array(
 			'private_key_bits'=>(int)$bits,
 			'private_key_type'=>OPENSSL_KEYTYPE_RSA
@@ -684,7 +684,7 @@ class ACMECert extends ACMEv2 {
 			'RANDFILE=$ENV::HOME/.rnd'."\n".
 			'[v3_ca]'."\n".
 			'[req]'."\n".
-			'default_bits=2048'."\n".
+			'default_bits=3072'."\n".
 			($domains?
 				'distinguished_name=req_distinguished_name'."\n".
 				'[req_distinguished_name]'."\n".

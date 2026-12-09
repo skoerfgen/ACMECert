@@ -1,3 +1,7 @@
+## ACMECert v3.9.0
+Notable changes:
+- Increased default RSA key size from 2048 to 3072 bits
+
 ## ACMECert v3.8.0
 Changes:
 - added support for PSR-18 HTTP Clients

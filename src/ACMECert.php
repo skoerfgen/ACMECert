@@ -337,7 +337,9 @@ class ACMECert extends ACMEv2 {
 		if (false===($domain_key=openssl_pkey_get_private($domain_key_pem))){
 			throw new Exception('Could not load domain key: '.$domain_key_pem.' ('.$this->get_openssl_error().')');
 		}
-
+		if (false===($details=openssl_pkey_get_details($domain_key))){
+			throw new Exception('Could not get key details: '.$domain_key_pem.' ('.$this->get_openssl_error().')');
+		}
 		$fn=$this->tmp_ssl_cnf($domains);
 		$cn=reset($domains);
 		$dn=array();
@@ -347,7 +349,7 @@ class ACMECert extends ACMEv2 {
 		$csr=openssl_csr_new($dn,$domain_key,array(
 			'config'=>$fn,
 			'req_extensions'=>'SAN',
-			'digest_alg'=>'sha512'
+			'digest_alg'=>$details['type']===OPENSSL_KEYTYPE_ML_DSA_44?'null':'sha512'
 		));
 		unlink($fn);
 		if (PHP_MAJOR_VERSION<8) openssl_free_key($domain_key);
@@ -374,6 +376,12 @@ class ACMECert extends ACMEv2 {
 		unlink($fn);
 		if (PHP_MAJOR_VERSION<8) openssl_free_key($key);
 		return $pem;
+	}
+
+	public function generateMLDSA44Key(){
+		return $this->generateKey(array(
+			'private_key_type'=>OPENSSL_KEYTYPE_ML_DSA_44,
+		));
 	}
 
 	public function generateRSAKey($bits=3072){

@@ -92,8 +92,19 @@ class ACMEv2 { // Communication with Let's Encrypt via ACME v2 protocol
 					)
 				);
 			break;
+			case OPENSSL_KEYTYPE_ML_DSA_44:
+				$this->sha_bits=0;
+				$this->jwk_header=array(
+					'alg'=>'ML-DSA-44',
+					'jwk'=>array(
+						'alg'=>'ML-DSA-44',
+						'kty'=>'AKP',
+						'pub'=>$this->base64url($details['ml_dsa_44']['pub_key'])
+					)
+				);
+			break;
 			default:
-				throw new Exception('Unsupported key type! Must be RSA or EC key.');
+				throw new Exception('Unsupported key type! Must be RSA, EC or ML-DSA-44 key.');
 			break;
 		}
 
@@ -251,7 +262,7 @@ class ACMEv2 { // Communication with Let's Encrypt via ACME v2 protocol
 			$protected64.'.'.$payload64,
 			$signature,
 			$this->account_key,
-			'SHA'.$this->sha_bits
+			$this->sha_bits===0?0:'SHA'.$this->sha_bits
 		)){
 			throw new Exception('Failed to sign payload !'.' ('.$this->get_openssl_error().')');
 		}
@@ -259,7 +270,7 @@ class ACMEv2 { // Communication with Let's Encrypt via ACME v2 protocol
 		return array(
 			'protected'=>$protected64,
 			'payload'=>$payload64,
-			'signature'=>$this->base64url($this->jwk_header['alg'][0]=='R'?$signature:$this->asn2signature($signature,ceil($this->bits/8)))
+			'signature'=>$this->base64url($this->jwk_header['alg'][0]=='E'?$this->asn2signature($signature,ceil($this->bits/8)):$signature)
 		);
 	}
 

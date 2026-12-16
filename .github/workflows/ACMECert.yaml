@@ -94,6 +94,9 @@ jobs:
             php -d curl.cainfo=pebble.crt \
                 -d openssl.cafile=pebble.crt \
                 test/test.php "${{ matrix.connect }}"
+
+      - name: Run offline rate-limit regression on PHP ${{ matrix.version }}
+        run: docker exec php php test/offline_rate_limit.php
                 
       - name: Pebble log
         run: |

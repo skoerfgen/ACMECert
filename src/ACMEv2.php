@@ -40,6 +40,9 @@ class ACMEv2 { // Communication with Let's Encrypt via ACME v2 protocol
 		),$ch=null,$logger=true,$bits,$sha_bits,$directory,$resources,$jwk_header,
 		$kid_header,$account_key,$thumbprint,$nonce=null,$delay_until=null,
 		$psr_factory=null,$psr_client=null;
+	private $automatic_rate_limit_retries=true,$rate_limit_retry=false,
+		$rate_limit_retry_eligible=false,
+		$retry_after_timestamp=null,$last_rate_limit_retry_after_timestamp=null;
 
 	public function __construct($live=true){
 		if (is_bool($live)){ // backwards compatibility to ACMECert v3.1.2 or older
@@ -129,6 +132,13 @@ class ACMEv2 { // Communication with Let's Encrypt via ACME v2 protocol
 		$this->logger=$value;
 	}
 
+	public function setAutomaticRateLimitRetries($value=true){
+		if (!is_bool($value)){
+			throw new Exception('setAutomaticRateLimitRetries: invalid value provided');
+		}
+		$this->automatic_rate_limit_retries=$value;
+	}
+
 	public function log($txt){
 		switch(true){
 			case $this->logger===true:
@@ -199,16 +209,23 @@ class ACMEv2 { // Communication with Let's Encrypt via ACME v2 protocol
 			$type='_tmp';
 		}
 
+		$data=json_encode($this->jws_encapsulate($type,$payload));
+
 		try {
-			$ret=$this->http_request($this->resources[$type],json_encode(
-				$this->jws_encapsulate($type,$payload)
-			));
-		}catch(ACME_Exception $e){ // retry previous request once, if replay-nonce expired/failed
+			$ret=$this->http_request($this->resources[$type],$data);
+		}catch(ACME_Exception $e){ // retry the signed request once for badNonce or an eligible rate limit
 			if (!$retry && $e->getType()==='urn:ietf:params:acme:error:badNonce') {
 				$this->log('Replay-Nonce expired, retrying previous request');
 				return $this->request($type,$payload,true);
 			}
-			if (!$retry && $e->getType()==='urn:ietf:params:acme:error:rateLimited' && $this->delay_until!==null) {
+			if (
+				$e->getType()==='urn:ietf:params:acme:error:rateLimited' &&
+				!$retry &&
+				$this->automatic_rate_limit_retries &&
+				$this->rate_limit_retry &&
+				$this->rate_limit_retry_eligible
+			){
+				$this->log('Rate limited, retrying after a short delay');
 				return $this->request($type,$payload,true);
 			}
 			throw $e; // rethrow all other exceptions
@@ -289,7 +306,7 @@ class ACMEv2 { // Communication with Let's Encrypt via ACME v2 protocol
 		}
 		return $ret;
 	}
-	
+
 	public function setHTTPHandler($client,$factory){
 		if (!($client instanceof \Psr\Http\Client\ClientInterface)){
 			throw new Exception('setHTTPHandler: First argument must be an instance of \Psr\Http\Client\ClientInterface');
@@ -300,8 +317,16 @@ class ACMEv2 { // Communication with Let's Encrypt via ACME v2 protocol
 		$this->psr_factory=$factory;
 		$this->psr_client=$client;
 	}
-	
+
+	public function getRateLimitRetryAfterTimestamp(){
+		return $this->last_rate_limit_retry_after_timestamp;
+	}
+
 	protected function http_request($url,$data=null){
+		$this->rate_limit_retry_eligible=false;
+		$this->retry_after_timestamp=null;
+		$this->last_rate_limit_retry_after_timestamp=null;
+
 		if ($this->psr_client===null && $this->ch===null) {
 			if (extension_loaded('curl') && $this->ch=curl_init()) {
 				$this->log('Using cURL');
@@ -315,11 +340,19 @@ class ACMEv2 { // Communication with Let's Encrypt via ACME v2 protocol
 
 		if ($this->delay_until!==null){
 			$delta=$this->delay_until-time();
-			if ($delta>0 && $delta<300){ // ignore delay if not in range 1s..5min
+			if ($delta>0 && ($this->rate_limit_retry || $delta<300)) { // ignore delay if not retry and not in range 1s..5min
 				$this->log('Delaying '.$delta.'s (rate limit)');
-				sleep($delta);
+				if ($this->rate_limit_retry){
+					do {
+						sleep($delta);
+						$delta = $this->delay_until - time();
+					} while ($delta > 0);
+				}else{
+					sleep($delta);
+				}
 			}
 			$this->delay_until=null;
+			$this->rate_limit_retry=false;
 		}
 
 		$method=$data===false?'HEAD':($data===null?'GET':'POST');
@@ -429,7 +462,13 @@ class ACMEv2 { // Communication with Let's Encrypt via ACME v2 protocol
 		if (!empty($headers['replay-nonce'])) $this->nonce=$headers['replay-nonce'];
 
 		if (isset($headers['retry-after'])){
-			$this->delay_until=$this->parseRetryAfterHeader($headers['retry-after'])+time();
+			$retry_after=$this->parseRetryAfterHeader($headers['retry-after']);
+			$now=time();
+			$this->delay_until=$retry_after+$now;
+			$this->rate_limit_retry_eligible=is_int($retry_after) && $retry_after>0 && $retry_after<300;
+			if (is_int($retry_after) && $retry_after>0 && $retry_after<=PHP_INT_MAX-$now-1){
+				$this->retry_after_timestamp=$now+$retry_after+1;
+			}
 		}
 
 		if (!empty($headers['content-type'])){
@@ -472,6 +511,17 @@ class ACMEv2 { // Communication with Let's Encrypt via ACME v2 protocol
 	}
 
 	private function handleError($error){
+		if (isset($error['type']) && $error['type']==='urn:ietf:params:acme:error:rateLimited'){
+			$this->last_rate_limit_retry_after_timestamp=$this->retry_after_timestamp;
+			if ($this->delay_until!==null && $this->rate_limit_retry_eligible){
+				// Account for fractional seconds truncated by time().
+				$this->delay_until++;
+				$this->rate_limit_retry=true;
+			}else{
+				$this->delay_until=null;
+				$this->rate_limit_retry=false;
+			}
+		}
 		throw $this->create_ACME_Exception($error['type'],$error['detail'],
 			array_map(function($subproblem){
 				return $this->create_ACME_Exception(

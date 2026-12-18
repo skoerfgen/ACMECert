@@ -55,6 +55,10 @@ $ac->getCertificateChain(..., ..., $handler);
 Instead of returning `FALSE` on error, every function in ACMECert throws an [Exception](http://php.net/manual/en/class.exception.php)
 if it fails or an [ACME_Exception](#acme_exception) if the ACME-Server responded with an error message.
 
+Errors raised while loading account or domain private keys, including private-key input rejected during certificate issuance, no longer include OpenSSL diagnostics in the exception message. Existing message prefixes remain, but applications that parse complete exception strings may observe this intentional change. The protected OpenSSL diagnostic hook is still called for these failures, but its returned text is discarded; subclass overrides can still have side effects, alter OpenSSL error-queue consumption, or throw exceptions. Review overrides carefully, as well as application logging, warning handlers, exception traces, and monitoring integrations; this change does not make them universally safe. General PHP/OpenSSL diagnostics used for non-key failures remain available.
+
+The dependency-free offline regression can be run with `php test/offline_secret_handling.php`.
+
 ## Requirements
 - [x] PHP 5.6 or higher (for EC keys PHP 7.1 or higher) (for ARI PHP 7.1.2 or higher)
 - [x] [OpenSSL extension](https://www.php.net/manual/de/book.openssl.php)
@@ -396,6 +400,9 @@ $ac->setLogger(function($txt){
 	echo 'Log Message: '.$txt."\n";
 });
 ```
+
+Account-key, domain-key, and private-key/CSR input failures during issuance retain their existing exception prefixes but omit the returned OpenSSL diagnostics. The protected `get_openssl_error()` hook is called and its result discarded; the default implementation consumes one queued OpenSSL error, but subclass overrides may change that behavior or throw. This does not control warnings captured by PHP error handlers, exception traces, or third-party logging and monitoring integrations.
+
 ## ACME_Exception
 
 If the ACME-Server responded with an error message an `\skoerfgen\ACMECert\ACME_Exception` is thrown. (ACME_Exception extends Exception)

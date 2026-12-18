@@ -1,3 +1,8 @@
+## Unreleased
+Changes:
+- Account-key, domain-key and private-key/CSR issuance failures discard the return value of the protected OpenSSL diagnostic hook; existing message prefixes remain.
+- The default hook consumes one queued OpenSSL error, but subclass overrides may change queue behavior or throw. Warnings, exception traces, logging and monitoring integrations require separate review.
+
 ## ACMECert v3.9.0
 Notable changes:
 - Increased default RSA key size from 2048 to 3072 bits

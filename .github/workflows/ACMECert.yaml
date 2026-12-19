@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 env:
-  PEBBLE_VERSION: "2.10.1"
+  PEBBLE_VERSION: "2.10.3"
 
 jobs:
   test-required:
@@ -51,10 +51,7 @@ jobs:
       - name: Disable cURL
         if: ${{ matrix.connect != '(cURL)' }}
         run: sed -i "s/extension_loaded('curl')/false/g" src/ACMEv2.php
-        
-      - name: Fix Pebble Bug ( https://github.com/letsencrypt/pebble/issues/550 )
-        run: sed -i 's/\$ser="\\x00"/$ser=""/g' src/ACMECert.php
-        
+
       - name: Run Pebble
         run: |
           docker run --name pebble --network=host --rm -d -v "$GITHUB_WORKSPACE/test/pebble/pebble-config-no-eab.json:/test/config/pebble-config.json:ro" -e PEBBLE_AUTHZREUSE=100 -e PEBBLE_VA_NOSLEEP=0 -e PEBBLE_WFE_NONCEREJECT=0 ghcr.io/letsencrypt/pebble:${{ env.PEBBLE_VERSION }} -strict -dnsserver 127.0.0.1:8053         

@@ -286,7 +286,7 @@ class ACMECert extends ACMEv2 {
 			if (PHP_MAJOR_VERSION<8) openssl_free_key($key);
 			$this->log('Generating CSR');
 			$csr=$this->generateCSR($pem,$domains);
-		}elseif(openssl_csr_get_subject($pem)){ // CSR detected
+		}elseif(false!==openssl_csr_get_subject($pem)){ // CSR detected
 			$this->log('Using provided CSR');
 			if (0===strpos($pem,'file://')) {
 				$csr=file_get_contents(substr($pem,7));
@@ -322,11 +322,11 @@ class ACMECert extends ACMEv2 {
 		$default_chain=$this->getCertificateChain($pem,$domain_config,$callback,$settings);
 
 		$out=array();
-		$out[$this->getTopIssuerCN($default_chain)]=$default_chain;
+		$out[$this->getTopIssuerLabel($default_chain)]=$default_chain;
 
 		foreach($this->alternate_chains as $link){
 			$chain=$this->request_certificate(array('certificate'=>$link),true);
-			$out[$this->getTopIssuerCN($chain)]=$chain;
+			$out[$this->getTopIssuerLabel($chain)]=$chain;
 		}
 
 		$this->log('Received '.count($out).' chain(s): '.implode(', ',array_keys($out)));
@@ -338,6 +338,10 @@ class ACMECert extends ACMEv2 {
 			throw new Exception('Could not load domain key: '.$domain_key_pem.' ('.$this->get_openssl_error().')');
 		}
 
+		if (false===($details=openssl_pkey_get_details($domain_key))){
+			throw new Exception('Could not get key details: '.$domain_key_pem.' ('.$this->get_openssl_error().')');
+		}
+
 		$fn=$this->tmp_ssl_cnf($domains);
 		$cn=reset($domains);
 		$dn=array();
@@ -347,7 +351,7 @@ class ACMECert extends ACMEv2 {
 		$csr=openssl_csr_new($dn,$domain_key,array(
 			'config'=>$fn,
 			'req_extensions'=>'SAN',
-			'digest_alg'=>'sha512'
+			'digest_alg'=>$this->isMLDSAKey($details)?'null':'sha512'
 		));
 		unlink($fn);
 		if (PHP_MAJOR_VERSION<8) openssl_free_key($domain_key);
@@ -374,6 +378,38 @@ class ACMECert extends ACMEv2 {
 		unlink($fn);
 		if (PHP_MAJOR_VERSION<8) openssl_free_key($key);
 		return $pem;
+	}
+
+	public function generateMLDSAKey($type='ML-DSA-44'){
+		$map=array(
+			'ML-DSA-44'=>array('44','1'),
+			'ML-DSA-65'=>array('65','2'),
+			'ML-DSA-87'=>array('87','3')
+		);
+		if (!isset($map[$type])) throw new Exception('Invalid key type "'.$type.'", use ML-DSA-44, ML-DSA-65 or ML-DSA-87 instead');
+		list($n,$id)=$map[$type];
+
+		if (defined('OPENSSL_KEYTYPE_ML_DSA_'.$n)){
+			return $this->generateKey(array(
+				'private_key_type'=>constant('OPENSSL_KEYTYPE_ML_DSA_'.$n)
+			));
+		}
+		if (PHP_MAJOR_VERSION<8){
+			throw new Exception('At least PHP 8 needed to generate ML-DSA keys !');
+		}
+		$seed=random_bytes(32);
+		$der=hex2bin('3034020100300b060960864801650304031'.$id.'04228020').$seed;
+		$pem="-----BEGIN PRIVATE KEY-----\n"
+			.chunk_split(base64_encode($der),64,"\n")
+			. "-----END PRIVATE KEY-----\n";
+		$key=openssl_pkey_get_private($pem);
+		if (false===$key){
+			throw new Exception('Could not generate new private key ! ('.$this->get_openssl_error().')');
+		}
+		if (!openssl_pkey_export($key,$private)){
+			throw new Exception('Could not export private key ! ('.$this->get_openssl_error().')');
+		}
+		return $private;
 	}
 
 	public function generateRSAKey($bits=3072){
@@ -659,8 +695,7 @@ class ACMECert extends ACMEv2 {
 
 		$chain=array();
 		foreach($this->splitChain($ret['body']) as $cert){
-			$info=$this->parseCertificate($cert);
-			$chain[]='['.$info['issuer']['CN'].']';
+			$chain[]='['.$this->getTopIssuerLabel($cert).']';
 		}
 
 		if (!$alternate) {
@@ -708,7 +743,7 @@ class ACMECert extends ACMEv2 {
 		return $fn;
 	}
 
-	private function pem2der($pem) {
+	protected function pem2der($pem) {
 		return base64_decode(implode('',array_slice(
 			array_map('trim',explode("\n",trim($pem))),1,-1
 		)));
@@ -723,10 +758,10 @@ class ACMECert extends ACMEv2 {
 		},$contacts);
 	}
 
-	private function getTopIssuerCN($chain){
+	private function getTopIssuerLabel($chain){
 		$tmp=$this->splitChain($chain);
-		$ret=$this->parseCertificate(end($tmp));
-		return $ret['issuer']['CN'];
+		$info=$this->parseCertificate(end($tmp));
+		return isset($info['issuer']['CN'])?$info['issuer']['CN']:$info['serialNumber'];
 	}
 
 	public function splitChain($chain){

@@ -93,7 +93,19 @@ class ACMEv2 { // Communication with Let's Encrypt via ACME v2 protocol
 				);
 			break;
 			default:
-				throw new Exception('Unsupported key type! Must be RSA or EC key.');
+				if ($this->isMLDSAKey($details,$info)){
+					$this->sha_bits=0;
+					$this->jwk_header=array(
+						'alg'=>$info['alg'],
+						'jwk'=>array(
+							'alg'=>$info['alg'],
+							'kty'=>'AKP',
+							'pub'=>$this->base64url($info['pub'])
+						)
+					);
+				}else{
+					throw new Exception('Unsupported key type! Must be RSA, EC or MLDSA key.');
+				}
 			break;
 		}
 
@@ -109,6 +121,35 @@ class ACMEv2 { // Communication with Let's Encrypt via ACME v2 protocol
 				true
 			)
 		);
+	}
+
+	protected function isMLDSAKey($details,&$info=array()){
+		foreach(array('44','65','87') as $type){
+			if (isset($details['ml_dsa_'.$type]['pub_key'])){
+				$pub=$details['ml_dsa_'.$type]['pub_key'];
+				$alg='ML-DSA-'.$type;
+				$info=array('alg'=>$alg,'pub'=>$pub);
+				return true;
+			}
+		}
+
+		if (isset($details['key'])) {
+			$der=$this->pem2der($details['key']);
+			$params=array(
+				'30820532300b06096086480165030403110382052100'=>'ML-DSA-44',
+				'308207b2300b0609608648016503040312038207a100'=>'ML-DSA-65',
+				'30820a32300b060960864801650304031303820a2100'=>'ML-DSA-87'
+			);
+
+			$header=bin2hex(substr($der,0,22));
+
+			if (isset($params[$header]) && strlen($der)===hexdec(substr($header,4,4))+4){
+				$info=array('alg'=>$params[$header],'pub'=>substr($der,22));
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	public function getAccountID(){
@@ -251,7 +292,7 @@ class ACMEv2 { // Communication with Let's Encrypt via ACME v2 protocol
 			$protected64.'.'.$payload64,
 			$signature,
 			$this->account_key,
-			'SHA'.$this->sha_bits
+			$this->sha_bits===0?0:'SHA'.$this->sha_bits
 		)){
 			throw new Exception('Failed to sign payload !'.' ('.$this->get_openssl_error().')');
 		}
@@ -259,7 +300,7 @@ class ACMEv2 { // Communication with Let's Encrypt via ACME v2 protocol
 		return array(
 			'protected'=>$protected64,
 			'payload'=>$payload64,
-			'signature'=>$this->base64url($this->jwk_header['alg'][0]=='R'?$signature:$this->asn2signature($signature,ceil($this->bits/8)))
+			'signature'=>$this->base64url($this->jwk_header['alg'][0]=='E'?$this->asn2signature($signature,ceil($this->bits/8)):$signature)
 		);
 	}
 

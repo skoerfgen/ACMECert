@@ -1,6 +1,7 @@
 <?php
 
 echo 'PHP Version: '.PHP_VERSION,"\n";
+echo 'OpenSSL Version: '.OPENSSL_VERSION_TEXT,"\n";
 
 require 'ACMECert.php';
 use skoerfgen\ACMECert\ACMECert;

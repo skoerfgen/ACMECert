@@ -152,6 +152,12 @@ class ACMEv2 { // Communication with Let's Encrypt via ACME v2 protocol
 		return false;
 	}
 
+	protected function pem2der($pem) {
+		return base64_decode(implode('',array_slice(
+			array_map('trim',explode("\n",trim($pem))),1,-1
+		)));
+	}
+
 	public function getAccountID(){
 		if (!$this->kid_header['kid']) self::getAccount();
 		return $this->kid_header['kid'];

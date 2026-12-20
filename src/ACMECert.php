@@ -743,12 +743,6 @@ class ACMECert extends ACMEv2 {
 		return $fn;
 	}
 
-	protected function pem2der($pem) {
-		return base64_decode(implode('',array_slice(
-			array_map('trim',explode("\n",trim($pem))),1,-1
-		)));
-	}
-
 	private function make_contacts_array($contacts){
 		if (!is_array($contacts)) {
 			$contacts=$contacts?array($contacts):array();

@@ -78,7 +78,8 @@ jobs:
             php:${{ matrix.version }}-cli-alpine \
             tail -f /dev/null
 
-          docker exec php apk add --no-cache nodejs
+          docker exec php apt-get update
+          docker exec php apt-get install -y --no-install-recommends nodejs
           
       - name: Wait for Pebble and challtestsrv to be ready
         run: |

@@ -3,7 +3,7 @@ name: ACMECert Test
 on:
   workflow_dispatch:
   push:
- 
+
 permissions:
   contents: read
 
@@ -23,12 +23,13 @@ jobs:
         run: exit 1
 
       - run: echo "All tests passed"
+
   test:
     strategy:
       fail-fast: false
       matrix:
-        version: ['5.6','7.0','7.4','8.0','8.5']
-        connect: ['(cURL)','(fopen)','(psr18)']
+        version: ['5.6', '7.0', '7.4', '8.0', '8.5']
+        connect: ['(cURL)', '(fopen)', '(psr18)']
         exclude:
           - version: '5.6'
             connect: '(psr18)'
@@ -44,72 +45,71 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        
+
       - name: Replace port 443 with 5001 in alpn_responder.js
         run: sed -i 's/listen(443)/listen(5001)/g' alpn_responder.js
-        
+
       - name: Disable cURL
         if: ${{ matrix.connect != '(cURL)' }}
         run: sed -i "s/extension_loaded('curl')/false/g" src/ACMEv2.php
 
       - name: Run Pebble
         run: |
-          docker run --name pebble --network=host --rm -d -v "$GITHUB_WORKSPACE/test/pebble/pebble-config-no-eab.json:/test/config/pebble-config.json:ro" -e PEBBLE_AUTHZREUSE=100 -e PEBBLE_VA_NOSLEEP=0 -e PEBBLE_WFE_NONCEREJECT=0 ghcr.io/letsencrypt/pebble:${{ env.PEBBLE_VERSION }} -strict -dnsserver 127.0.0.1:8053         
-          docker run --name eab    --network=host --rm -d -v "$GITHUB_WORKSPACE/test/pebble/pebble-config-eab.json:/test/config/pebble-config.json:ro"    -e PEBBLE_AUTHZREUSE=100 -e PEBBLE_VA_NOSLEEP=0 -e PEBBLE_WFE_NONCEREJECT=0 ghcr.io/letsencrypt/pebble:${{ env.PEBBLE_VERSION }} -strict -dnsserver 127.0.0.1:8053         
-          
+          docker run --name pebble --network=host --rm -d -v "$GITHUB_WORKSPACE/test/pebble/pebble-config-no-eab.json:/test/config/pebble-config.json:ro" -e PEBBLE_AUTHZREUSE=100 -e PEBBLE_VA_NOSLEEP=0 -e PEBBLE_WFE_NONCEREJECT=0 ghcr.io/letsencrypt/pebble:${{ env.PEBBLE_VERSION }} -strict -dnsserver 127.0.0.1:8053
+          docker run --name eab --network=host --rm -d -v "$GITHUB_WORKSPACE/test/pebble/pebble-config-eab.json:/test/config/pebble-config.json:ro" -e PEBBLE_AUTHZREUSE=100 -e PEBBLE_VA_NOSLEEP=0 -e PEBBLE_WFE_NONCEREJECT=0 ghcr.io/letsencrypt/pebble:${{ env.PEBBLE_VERSION }} -strict -dnsserver 127.0.0.1:8053
+
       - name: Run challtestsrv
         run: docker run --name=challtestsrv --network=host --rm -d ghcr.io/letsencrypt/pebble-challtestsrv:${{ env.PEBBLE_VERSION }} -defaultIPv6 "" -defaultIPv4 "127.0.0.1" -tlsalpn01 ""
-      
+
       - name: Copy Pebble CA Cert into Workspace
         run: docker cp pebble:/test/certs/pebble.minica.pem pebble.crt
-      
+
       - name: Composer install guzzle
         if: ${{ matrix.connect == '(psr18)' }}
         run: composer require guzzlehttp/guzzle
 
-      - name: Pull php:${{ matrix.version }}-cli-alpine
-        run: docker pull php:${{ matrix.version }}-cli-alpine
-        
+      - name: Pull php:${{ matrix.version }}-cli
+        run: docker pull php:${{ matrix.version }}-cli
+
       - name: Init PHP ${{ matrix.version }} + NodeJS
+        shell: bash
         run: |
           docker run -d --name php --network=host \
             -v "$GITHUB_WORKSPACE:/workspace" \
             -w /workspace \
-            php:${{ matrix.version }}-cli-alpine \
+            php:${{ matrix.version }}-cli \
             tail -f /dev/null
 
-          docker exec php apt-get update
-          docker exec php apt-get install -y --no-install-recommends nodejs
-          
+          case "${{ matrix.version }}" in
+            5.6|7.0) node_image=node:16.20.2-bullseye-slim ;;
+            *)       node_image=node:22-bookworm-slim ;;
+          esac
+          docker run --rm --entrypoint tar "$node_image" -C /usr/local/bin -cf - node \
+            | docker cp - php:/usr/local/bin/
+
       - name: Wait for Pebble and challtestsrv to be ready
         run: |
           timeout 30s sh -c 'until curl -sk https://127.0.0.1:14000/dir >/dev/null; do sleep 1; done'
           timeout 30s sh -c 'until curl -s http://127.0.0.1:8055/ >/dev/null; do sleep 1; done'
-          
+
       - name: Run ACMECert Tests on PHP ${{ matrix.version }} ${{ matrix.connect }}
         run: |
           docker exec php \
             php -d curl.cainfo=pebble.crt \
                 -d openssl.cafile=pebble.crt \
                 test/test.php "${{ matrix.connect }}"
-                
+
       - name: Pebble log
-        run: |
-          docker logs pebble
-          
+        run: docker logs pebble
+
       - name: Pebble EAB log
-        run: |
-          docker logs eab
-          
+        run: docker logs eab
+
       - name: challtestsrv log
-        run: |
-          docker logs challtestsrv
+        run: docker logs challtestsrv
 
       - name: PHP log
-        run: |
-          docker logs php
-        
+        run: docker logs php
+
       - name: Stop containers
         run: docker rm -f php pebble eab challtestsrv
-          
-     

@@ -23,6 +23,8 @@ $keys=array(
 	'P-384'=>'EC',
 	'P-521'=>'EC',
 	'ML-DSA-44'=>'MLDSA',
+	'ML-DSA-65'=>'MLDSA',
+	'ML-DSA-87'=>'MLDSA',
 );
 
 $domain_config=array(

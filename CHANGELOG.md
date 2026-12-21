@@ -1,3 +1,8 @@
+## ACMECert v3.10.0
+Notable changes:
+- Added ML-DSA key support for PHP >= 8.4 with OpenSSL >= 3.5.
+- Experimental support for Merkle Tree Certificates added. (early testing)
+
 ## ACMECert v3.9.0
 Notable changes:
 - Increased default RSA key size from 2048 to 3072 bits

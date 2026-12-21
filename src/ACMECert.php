@@ -380,14 +380,14 @@ class ACMECert extends ACMEv2 {
 		return $pem;
 	}
 
-	public function generateMLDSAKey($type='ML-DSA-44'){
+	public function generateMLDSAKey($parameter_set='ML-DSA-44'){
 		$map=array(
 			'ML-DSA-44'=>array('44','1'),
 			'ML-DSA-65'=>array('65','2'),
 			'ML-DSA-87'=>array('87','3')
 		);
-		if (!isset($map[$type])) throw new Exception('Invalid key type "'.$type.'", use ML-DSA-44, ML-DSA-65 or ML-DSA-87 instead');
-		list($n,$id)=$map[$type];
+		if (!isset($map[$parameter_set])) throw new Exception('Invalid parameter_set "'.$parameter_set.'", use ML-DSA-44, ML-DSA-65 or ML-DSA-87 instead');
+		list($n,$id)=$map[$parameter_set];
 
 		if (defined('OPENSSL_KEYTYPE_ML_DSA_'.$n)){
 			return $this->generateKey(array(

@@ -1,4 +1,4 @@
-# ACMECert v3.9.0
+# ACMECert v3.10.0
 [![ACMECert Test](https://github.com/skoerfgen/ACMECert/actions/workflows/ACMECert.yaml/badge.svg)](https://github.com/skoerfgen/ACMECert/actions/workflows/ACMECert.yaml)
 [![CodeQL](https://github.com/skoerfgen/ACMECert/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/skoerfgen/ACMECert/actions/workflows/github-code-scanning/codeql)
 
@@ -170,6 +170,13 @@ $key=$ac->generateECKey('P-384');
 file_put_contents('account_key.pem',$key);
 ```
 > Equivalent to: `openssl ecparam -name secp384r1 -genkey -noout -out account_key.pem`
+
+#### Generate ML-DSA Private Key
+```php
+$key=$ac->generateMLDSAKey('ML-DSA-44');
+file_put_contents('account_key.pem',$key);
+```
+> Equivalent to: `openssl genpkey -algorithm ML-DSA-44 -out account_key.pem`
 
 #### Register Account Key with CA
 ```php
@@ -485,6 +492,26 @@ public string ACMECert::generateECKey ( string $curve_name = 'P-384' )
 > Returns the generated EC private key as PEM encoded string.
 ###### Errors/Exceptions
 > Throws an `Exception` if the EC key could not be generated.
+
+---
+### ACMECert::generateMLDSAKey
+
+Generate a Module-Lattice-Based Digital Signature Algorithm (ML-DSA) private key (used as account key or private key for a certificate).
+```php
+public string ACMECert::generateMLDSAKey ( string $parameter_set = 'ML-DSA-44' )
+```
+###### Parameters
+> **`type`**
+>
+>	SSupported parameter sets:
+> * `ML-DSA-44`
+> * `ML-DSA-65`
+> * `ML-DSA-87`
+
+###### Return Values
+> Returns the generated ML-DSA private key as PEM encoded string.
+###### Errors/Exceptions
+> Throws an `Exception` if the ML-DSA key could not be generated.
 
 ---
 

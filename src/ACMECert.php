@@ -239,11 +239,11 @@ class ACMECert extends ACMEv2 {
 						$this->log('Triggering challenge callback for '.$domain.' using '.$type);
 						$remove_cb=$callback($opts);
 
-						$pending_challenges[]=array($remove_cb,$opts,$challenge_url,$auth_url);
+						$pending_challenges[]=array($remove_cb,$opts,$challenge_url,$auth_url,$type);
 					}
 
 					foreach($pending_challenges as $arr){
-						list($remove_cb,$opts,$challenge_url,$auth_url)=$arr;
+						list($remove_cb,$opts,$challenge_url,$auth_url,$type)=$arr;
 						$this->log('Notifying server for validation of '.$opts['domain']);
 						$this->request($challenge_url,new stdClass);
 
@@ -253,10 +253,16 @@ class ACMECert extends ACMEv2 {
 						if (!$this->poll('pending',$auth_url,$body)) {
 							$this->log('Validation failed: '.$opts['domain']);
 
-							$error=$body['challenges'][0]['error'];
+							$error=$this->get_challenge_error($body,$type,$challenge_url);
+							if ($error) {
+								throw $this->create_ACME_Exception(
+									$error['type'],
+									'Challenge validation failed: '.$error['detail']
+								);
+							}
 							throw $this->create_ACME_Exception(
-								$error['type'],
-								'Challenge validation failed: '.$error['detail']
+								'urn:ietf:params:acme:error:unauthorized',
+								'Challenge validation failed for '.$opts['domain'].' using '.$type
 							);
 						}else{
 							$this->log('Validation successful: '.$opts['domain']);
@@ -633,6 +639,40 @@ class ACMECert extends ACMEv2 {
 				$authorization['challenges']
 			))
 		);
+	}
+
+	private function get_challenge_error($body,$type,$url){
+		$challenges=isset($body['challenges']) && is_array($body['challenges'])?
+			$body['challenges']:
+			array();
+
+		$candidate = null;
+		$candidateMatchesType = false;
+
+		foreach($challenges as $challenge){
+			if (!isset($challenge['error']['type'], $challenge['error']['detail']) ||
+				!is_string($challenge['error']['type']) || !is_string($challenge['error']['detail'])) {
+				continue;
+			}
+
+			if (!isset($challenge['type']) || $challenge['type']!==$type) {
+				if ($candidate === null && isset($challenge['status']) && $challenge['status'] === 'invalid') {
+					$candidate = $challenge['error'];
+				}
+				continue;
+			}
+
+			if (isset($challenge['url']) && $challenge['url'] === $url) {
+				return $challenge['error'];
+			}
+
+			if ($candidateMatchesType === false) {
+				$candidate = $challenge['error'];
+				$candidateMatchesType = true;
+			}
+		}
+
+		return $candidate;
 	}
 
 	private function poll($initial,$type,&$ret,$success='valid'){

@@ -11,7 +11,7 @@
     "domainBlocklist": ["blocked-domain.example"],
     "retryAfter": {
         "authz": 2,
-        "order": 0
+        "order": 360
     },
     "keyAlgorithm": "ecdsa",
     "profiles": {

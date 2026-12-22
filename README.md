@@ -19,7 +19,7 @@ ACMECert is designed to help you set up an automated SSL/TLS certificate/renewal
 
 It is self contained and contains a set of functions allowing you to:
 
-- generate [RSA](#acmecertgeneratersakey) / [EC (Elliptic Curve)](#acmecertgenerateeckey) keys
+- generate [RSA](#acmecertgeneratersakey) / [EC (Elliptic Curve)](#acmecertgenerateeckey) / [ML-DSA (Module-Lattice-Based Digital Signature Algorithm)](#acmecertgeneratemldsakey) keys
 - manage account: [register](#acmecertregister)/[External Account Binding (EAB)](#acmecertregistereab)/[update](#acmecertupdate)/[deactivate](#acmecertdeactivateaccount) and [account key roll-over](#acmecertkeychange)
 - [get](#acmecertgetcertificatechain)/[revoke](#acmecertrevoke) certificates (to renew a certificate just get a new one)
 - [parse certificates](#acmecertparsecertificate) / get the [remaining days](#acmecertgetremainingdays) or [percentage](#acmecertgetremainingpercent) a certificate is still valid
@@ -56,7 +56,7 @@ Instead of returning `FALSE` on error, every function in ACMECert throws an [Exc
 if it fails or an [ACME_Exception](#acme_exception) if the ACME-Server responded with an error message.
 
 ## Requirements
-- [x] PHP 5.6 or higher (for EC keys PHP 7.1 or higher) (for ARI PHP 7.1.2 or higher)
+- [x] PHP 5.6 or higher (for EC keys PHP 7.1 or higher) (for ARI PHP 7.1.2 or higher) (for ML-DSA PHP ≥ 8.4 with OpenSSL ≥ 3.5)
 - [x] [OpenSSL extension](https://www.php.net/manual/de/book.openssl.php)
 - [x] enabled [fopen wrappers](https://www.php.net/manual/en/filesystem.configuration.php#ini.allow-url-fopen) (allow_url_fopen=1) **or** [cURL extension](https://www.php.net/manual/en/book.curl.php)
 
@@ -116,17 +116,6 @@ $ac=new ACMECert('https://acme-v02.api.letsencrypt.org/directory');
 > Staging CA
 ```php
 $ac=new ACMECert('https://acme-staging-v02.api.letsencrypt.org/directory');
-```
-
-##### [Buypass](https://buypass.com/)
-> Live CA
-```php
-$ac=new ACMECert('https://api.buypass.com/acme/directory');
-```
-
-> Staging CA
-```php
-$ac=new ACMECert('https://api.test4.buypass.no/acme/directory');
 ```
 
 ##### [Google Trust Services](https://pki.goog/)
@@ -393,7 +382,7 @@ ini_set('log_errors',1);
 ini_set('error_log',dirname(__FILE__).'/ACMECert.log');
 ```
 
-> To disable the default logging, you can use [`setLogger`](#acmecertsetlog), Exceptions are nevertheless thrown:
+> To disable the default logging, you can use [`setLogger`](#acmecertsetlogger), Exceptions are nevertheless thrown:
 ```php
 $ac->setLogger(false);
 ```
@@ -815,7 +804,7 @@ Get all (default and alternate) certificate-chains.
 This function takes the same arguments as the [getCertificateChain](#acmecertgetcertificatechain) function above, but it returns an array of certificate chains instead of a single chain.
 
 ```php
-public string ACMECert::getCertificateChains ( mixed $pem, array $domain_config, callable $callback, array $settings = array() )
+public array ACMECert::getCertificateChains ( mixed $pem, array $domain_config, callable $callback, array $settings = array() )
 ```
 
 ###### Return Values
@@ -1015,7 +1004,7 @@ public array ACMECert::getSAN( mixed $pem )
 
 Get URL to Terms Of Service for the selected CA.
 ```php
-public array ACMECert::getTermsURL()
+public string ACMECert::getTermsURL()
 ```
 ###### Return Values
 > Returns a string containing a URL to the Terms Of Service for the selected CA.

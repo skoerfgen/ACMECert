@@ -59,11 +59,11 @@ class ACMEv2 { // Communication with Let's Encrypt via ACME v2 protocol
 	public function loadAccountKey($account_key_pem){
 		if (PHP_MAJOR_VERSION<8 && $this->account_key) openssl_pkey_free($this->account_key);
 		if (false===($this->account_key=openssl_pkey_get_private($account_key_pem))){
-			throw new Exception('Could not load account key: '.$account_key_pem.' ('.$this->get_openssl_error().')');
+			throw new Exception('Could not load account key: ('.$this->get_openssl_error().')');
 		}
 
 		if (false===($details=openssl_pkey_get_details($this->account_key))){
-			throw new Exception('Could not get account key details: '.$account_key_pem.' ('.$this->get_openssl_error().')');
+			throw new Exception('Could not get account key details: ('.$this->get_openssl_error().')');
 		}
 
 		$this->bits=$details['bits'];

@@ -291,13 +291,13 @@ class ACMECert extends ACMEv2 {
 			if (0===strpos($pem,'file://')) {
 				$csr=file_get_contents(substr($pem,7));
 				if (false===$csr) {
-					throw new Exception('Failed to read CSR from '.$pem.' ('.$this->get_openssl_error().')');
+					throw new Exception('Failed to read CSR from '.$pem);
 				}
 			}else{
 				$csr=$pem;
 			}
 		}else{
-			throw new Exception('Could not load Private Key or CSR ('.$this->get_openssl_error().'): '.$pem);
+			throw new Exception('Could not load Private Key or CSR ('.$this->get_openssl_error().')');
 		}
 
 		$this->log('Finalizing Order');
@@ -335,11 +335,11 @@ class ACMECert extends ACMEv2 {
 
 	public function generateCSR($domain_key_pem,$domains){
 		if (false===($domain_key=openssl_pkey_get_private($domain_key_pem))){
-			throw new Exception('Could not load domain key: '.$domain_key_pem.' ('.$this->get_openssl_error().')');
+			throw new Exception('Could not load domain key ('.$this->get_openssl_error().')');
 		}
 
 		if (false===($details=openssl_pkey_get_details($domain_key))){
-			throw new Exception('Could not get key details: '.$domain_key_pem.' ('.$this->get_openssl_error().')');
+			throw new Exception('Could not get domain key details: ('.$this->get_openssl_error().')');
 		}
 
 		$fn=$this->tmp_ssl_cnf($domains);

@@ -403,7 +403,7 @@ class ACMECert extends ACMEv2 {
 			'020100'.                 // Version 0
 			'300b'.                   // AlgorithmIdentifier, 11 bytes
 			'0609'.                   // Object Identifier, 9 bytes
-			'60864801650304031'.$id.  // ML-DSA-44 OID
+			'60864801650304031'.$id.  // ML-DSA OID
 			'0422'.                   // OCTET STRING, 34 bytes
 			'8020'                    // Seed [0], 32 bytes
 		).random_bytes(32);

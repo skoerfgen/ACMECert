@@ -70,7 +70,11 @@ $handler=function($opts) use ($ac){
 			};
 		break;
     case 'tls-alpn-01':
-			file_put_contents('some_private_key.pem',$ac->generateRSAKey());
+			if (PHP_VERSION_ID<80400){
+				file_put_contents('some_private_key.pem',$ac->generateRSAKey());
+			}else{
+				file_put_contents('some_private_key.pem',$ac->generateMLDSAKey());
+			}
 			$cert=$ac->generateALPNCertificate('file://'.'some_private_key.pem',$opts['domain'],$opts['value']);
       echo '-> Set ALPN certificate -> '.$opts['value'],"\n";
 			echo $cert;

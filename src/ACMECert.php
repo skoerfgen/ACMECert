@@ -386,7 +386,7 @@ class ACMECert extends ACMEv2 {
 			'ML-DSA-65'=>array('65','2'),
 			'ML-DSA-87'=>array('87','3')
 		);
-		if (!isset($map[$parameter_set])) throw new Exception('Invalid parameter_set "'.$parameter_set.'", use ML-DSA-44, ML-DSA-65 or ML-DSA-87 instead');
+		if (!isset($map[$parameter_set])) throw new Exception('Invalid parameter_set "'.$parameter_set.'", use ML-DSA-44, ML-DSA-65 or ML-DSA-87 instead.');
 		list($n,$id)=$map[$parameter_set];
 
 		if (defined('OPENSSL_KEYTYPE_ML_DSA_'.$n)){
@@ -394,11 +394,20 @@ class ACMECert extends ACMEv2 {
 				'private_key_type'=>constant('OPENSSL_KEYTYPE_ML_DSA_'.$n)
 			));
 		}
-		if (PHP_MAJOR_VERSION<8){
-			throw new Exception('At least PHP 8 needed to generate ML-DSA keys !');
+		if (PHP_VERSION_ID<80400){
+			throw new Exception('At least PHP 8.4 (with OpenSSL >= 3.5) needed to generate ML-DSA keys !');
 		}
-		$seed=random_bytes(32);
-		$der=hex2bin('3034020100300b060960864801650304031'.$id.'04228020').$seed;
+		// Workaround for PHP versions that lack native ML-DSA key generation constants, even though the underlying OpenSSL library supports ML-DSA.
+		$der=hex2bin(
+			'3034'.                   // SEQUENCE, 52 bytes
+			'020100'.                 // Version 0
+			'300b'.                   // AlgorithmIdentifier, 11 bytes
+			'0609'.                   // Object Identifier, 9 bytes
+			'60864801650304031'.$id.  // ML-DSA-44 OID
+			'0422'.                   // OCTET STRING, 34 bytes
+			'8020'                    // Seed [0], 32 bytes
+		).random_bytes(32);
+
 		$pem="-----BEGIN PRIVATE KEY-----\n"
 			.chunk_split(base64_encode($der),64,"\n")
 			. "-----END PRIVATE KEY-----\n";
@@ -470,11 +479,19 @@ class ACMECert extends ACMEv2 {
 		$domains=array($domain);
 		$csr=$this->generateCSR($domain_key_pem,$domains);
 
+		if (false===($domain_key=openssl_pkey_get_private($domain_key_pem))){
+			throw new Exception('Could not load domain key: '.$domain_key_pem.' ('.$this->get_openssl_error().')');
+		}
+
+		if (false===($details=openssl_pkey_get_details($domain_key))){
+			throw new Exception('Could not get key details: '.$domain_key_pem.' ('.$this->get_openssl_error().')');
+		}
+
 		$fn=$this->tmp_ssl_cnf($domains,'1.3.6.1.5.5.7.1.31=critical,DER:0420'.$token."\n");
 		$config=array(
 			'config'=>$fn,
 			'x509_extensions'=>'SAN',
-			'digest_alg'=>'sha512'
+			'digest_alg'=>$this->isMLDSAKey($details)?'null':'sha512'
 		);
 		$cert=openssl_csr_sign($csr,null,$domain_key_pem,1,$config);
 		unlink($fn);

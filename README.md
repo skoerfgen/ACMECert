@@ -501,9 +501,9 @@ Generate a Module-Lattice-Based Digital Signature Algorithm (ML-DSA) private key
 public string ACMECert::generateMLDSAKey ( string $parameter_set = 'ML-DSA-44' )
 ```
 ###### Parameters
-> **`type`**
+> **`parameter_set`**
 >
->	SSupported parameter sets:
+>	Supported parameter sets:
 > * `ML-DSA-44`
 > * `ML-DSA-65`
 > * `ML-DSA-87`

@@ -480,11 +480,11 @@ class ACMECert extends ACMEv2 {
 		$csr=$this->generateCSR($domain_key_pem,$domains);
 
 		if (false===($domain_key=openssl_pkey_get_private($domain_key_pem))){
-			throw new Exception('Could not load domain key: '.$domain_key_pem.' ('.$this->get_openssl_error().')');
+			throw new Exception('Could not load domain key ('.$this->get_openssl_error().')');
 		}
 
 		if (false===($details=openssl_pkey_get_details($domain_key))){
-			throw new Exception('Could not get key details: '.$domain_key_pem.' ('.$this->get_openssl_error().')');
+			throw new Exception('Could not get key details ('.$this->get_openssl_error().')');
 		}
 
 		$fn=$this->tmp_ssl_cnf($domains,'1.3.6.1.5.5.7.1.31=critical,DER:0420'.$token."\n");

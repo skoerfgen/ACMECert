@@ -106,7 +106,7 @@ $handler=function($opts) use ($ac){
 $k=0;
 foreach($keys as $size=>$type){
 	if (PHP_VERSION_ID<70100 && $type==='EC') continue;
-	if (OPENSSL_VERSION_NUMBER < 0x30500000 && $type==='MLDSA') continue;
+	if (PHP_VERSION_ID<80400 && $type==='MLDSA') continue;
 	open('Generate '.$type.' '.$size.' Key ('.($k===0?'Register':'Account Key Rollover').') + EAB + Generate Certificate');
 	$key=$ac->{'generate'.$type.'Key'}($size);
 	echo $key;

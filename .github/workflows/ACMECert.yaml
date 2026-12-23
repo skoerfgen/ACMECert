@@ -28,8 +28,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: ['5.6', '7.0', '7.4', '8.0', '8.4', '8.6']
-        connect: ['(cURL)', '(fopen)', '(psr18)']
+        version: ['5.6','7.0','7.4','8.0','8.4','8.6']
+        connect: ['(cURL)','(fopen)','(psr18)']
         exclude:
           - version: '5.6'
             connect: '(psr18)'
@@ -68,24 +68,18 @@ jobs:
         if: ${{ matrix.connect == '(psr18)' }}
         run: composer require guzzlehttp/guzzle
 
-      - name: Pull php:${{ matrix.version }}-cli
-        run: docker pull php:${{ matrix.version }}-cli
+      - name: Pull php:${{ matrix.version }}-cli-alpine
+        run: docker pull php:${{ matrix.version }}-cli-alpine
 
       - name: Init PHP ${{ matrix.version }} + NodeJS
-        shell: bash
         run: |
           docker run -d --name php --network=host \
             -v "$GITHUB_WORKSPACE:/workspace" \
             -w /workspace \
-            php:${{ matrix.version }}-cli \
+            php:${{ matrix.version }}-cli-alpine \
             tail -f /dev/null
 
-          case "${{ matrix.version }}" in
-            5.6|7.0) node_image=node:16.20.2-bullseye-slim ;;
-            *)       node_image=node:22-bookworm-slim ;;
-          esac
-          docker run --rm --entrypoint tar "$node_image" -C /usr/local/bin -cf - node \
-            | docker cp - php:/usr/local/bin/
+          docker exec php apk add --no-cache nodejs
 
       - name: Wait for Pebble and challtestsrv to be ready
         run: |

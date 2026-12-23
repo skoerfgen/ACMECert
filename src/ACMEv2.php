@@ -195,14 +195,12 @@ class ACMEv2 { // Communication with Let's Encrypt via ACME v2 protocol
 		return new ACME_Exception($type,$detail,$subproblems);
 	}
 
-	protected function get_openssl_error(){
-		$out=array();
-		$arr=error_get_last();
-		if (is_array($arr)){
-			$out[]=$arr['message'];
+	protected function get_openssl_error() {
+		$out='';
+		while($e=openssl_error_string()){
+			$out=$e;
 		}
-		$out[]=openssl_error_string();
-		return implode(' | ',$out);
+		return $out;
 	}
 
 	protected function getAccount(){

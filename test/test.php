@@ -109,7 +109,6 @@ foreach($keys as $size=>$type){
 	if (PHP_VERSION_ID<80400 && $type==='MLDSA') continue;
 	open('Generate '.$type.' '.$size.' Key ('.($k===0?'Register':'Account Key Rollover').') + EAB + Generate Certificate');
 	$key=$ac->{'generate'.$type.'Key'}($size);
-	echo $key;
 	if ($k===0) {
 		$ac->loadAccountKey($key);
 		$ret=$ac->register(true);

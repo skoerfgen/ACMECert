@@ -1,4 +1,4 @@
-# ACMECert v3.9.0
+# ACMECert v3.10.0
 [![ACMECert Test](https://github.com/skoerfgen/ACMECert/actions/workflows/ACMECert.yaml/badge.svg)](https://github.com/skoerfgen/ACMECert/actions/workflows/ACMECert.yaml)
 [![CodeQL](https://github.com/skoerfgen/ACMECert/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/skoerfgen/ACMECert/actions/workflows/github-code-scanning/codeql)
 
@@ -19,7 +19,7 @@ ACMECert is designed to help you set up an automated SSL/TLS certificate/renewal
 
 It is self contained and contains a set of functions allowing you to:
 
-- generate [RSA](#acmecertgeneratersakey) / [EC (Elliptic Curve)](#acmecertgenerateeckey) keys
+- generate [RSA](#acmecertgeneratersakey) / [EC (Elliptic Curve)](#acmecertgenerateeckey) / [ML-DSA (Module-Lattice-Based Digital Signature Algorithm)](#acmecertgeneratemldsakey) keys
 - manage account: [register](#acmecertregister)/[External Account Binding (EAB)](#acmecertregistereab)/[update](#acmecertupdate)/[deactivate](#acmecertdeactivateaccount) and [account key roll-over](#acmecertkeychange)
 - [get](#acmecertgetcertificatechain)/[revoke](#acmecertrevoke) certificates (to renew a certificate just get a new one)
 - [parse certificates](#acmecertparsecertificate) / get the [remaining days](#acmecertgetremainingdays) or [percentage](#acmecertgetremainingpercent) a certificate is still valid
@@ -56,7 +56,7 @@ Instead of returning `FALSE` on error, every function in ACMECert throws an [Exc
 if it fails or an [ACME_Exception](#acme_exception) if the ACME-Server responded with an error message.
 
 ## Requirements
-- [x] PHP 5.6 or higher (for EC keys PHP 7.1 or higher) (for ARI PHP 7.1.2 or higher)
+- [x] PHP 5.6 or higher (for EC keys PHP 7.1 or higher) (for ARI PHP 7.1.2 or higher) (for ML-DSA PHP ≥ 8.4 with OpenSSL ≥ 3.5)
 - [x] [OpenSSL extension](https://www.php.net/manual/de/book.openssl.php)
 - [x] enabled [fopen wrappers](https://www.php.net/manual/en/filesystem.configuration.php#ini.allow-url-fopen) (allow_url_fopen=1) **or** [cURL extension](https://www.php.net/manual/en/book.curl.php)
 
@@ -118,17 +118,6 @@ $ac=new ACMECert('https://acme-v02.api.letsencrypt.org/directory');
 $ac=new ACMECert('https://acme-staging-v02.api.letsencrypt.org/directory');
 ```
 
-##### [Buypass](https://buypass.com/)
-> Live CA
-```php
-$ac=new ACMECert('https://api.buypass.com/acme/directory');
-```
-
-> Staging CA
-```php
-$ac=new ACMECert('https://api.test4.buypass.no/acme/directory');
-```
-
 ##### [Google Trust Services](https://pki.goog/)
 > Live CA
 ```php
@@ -170,6 +159,13 @@ $key=$ac->generateECKey('P-384');
 file_put_contents('account_key.pem',$key);
 ```
 > Equivalent to: `openssl ecparam -name secp384r1 -genkey -noout -out account_key.pem`
+
+#### Generate ML-DSA Private Key
+```php
+$key=$ac->generateMLDSAKey('ML-DSA-44');
+file_put_contents('account_key.pem',$key);
+```
+> Equivalent to: `openssl genpkey -algorithm ML-DSA-44 -out account_key.pem`
 
 #### Register Account Key with CA
 ```php
@@ -386,7 +382,7 @@ ini_set('log_errors',1);
 ini_set('error_log',dirname(__FILE__).'/ACMECert.log');
 ```
 
-> To disable the default logging, you can use [`setLogger`](#acmecertsetlog), Exceptions are nevertheless thrown:
+> To disable the default logging, you can use [`setLogger`](#acmecertsetlogger), Exceptions are nevertheless thrown:
 ```php
 $ac->setLogger(false);
 ```
@@ -485,6 +481,26 @@ public string ACMECert::generateECKey ( string $curve_name = 'P-384' )
 > Returns the generated EC private key as PEM encoded string.
 ###### Errors/Exceptions
 > Throws an `Exception` if the EC key could not be generated.
+
+---
+### ACMECert::generateMLDSAKey
+
+Generate a Module-Lattice-Based Digital Signature Algorithm (ML-DSA) private key (used as account key or private key for a certificate).
+```php
+public string ACMECert::generateMLDSAKey ( string $parameter_set = 'ML-DSA-44' )
+```
+###### Parameters
+> **`parameter_set`**
+>
+>	Supported parameter sets:
+> * `ML-DSA-44`
+> * `ML-DSA-65`
+> * `ML-DSA-87`
+
+###### Return Values
+> Returns the generated ML-DSA private key as PEM encoded string.
+###### Errors/Exceptions
+> Throws an `Exception` if the ML-DSA key could not be generated.
 
 ---
 
@@ -788,13 +804,17 @@ Get all (default and alternate) certificate-chains.
 This function takes the same arguments as the [getCertificateChain](#acmecertgetcertificatechain) function above, but it returns an array of certificate chains instead of a single chain.
 
 ```php
-public string ACMECert::getCertificateChains ( mixed $pem, array $domain_config, callable $callback, array $settings = array() )
+public array ACMECert::getCertificateChains ( mixed $pem, array $domain_config, callable $callback, array $settings = array() )
 ```
 
 ###### Return Values
 > Returns an array of PEM encoded certificate chains.
 >
-> The keys of the returned array correspond to the issuer `Common Name` (CN) of the topmost (closest to the root certificate) intermediate certificate.
+> The keys of the returned array are derived from the topmost certificate in each chain, in the following order of preference:
+>
+> 1. Issuer Common Name (`CN`)
+> 2. Issuer authorityKeyIdentifier (Merkle Tree Certificates (MTCs))
+> 3. SHA-256 fingerprint of the certificate
 >
 > The first element of the returned array is the default chain.
 ###### Errors/Exceptions
@@ -988,7 +1008,7 @@ public array ACMECert::getSAN( mixed $pem )
 
 Get URL to Terms Of Service for the selected CA.
 ```php
-public array ACMECert::getTermsURL()
+public string ACMECert::getTermsURL()
 ```
 ###### Return Values
 > Returns a string containing a URL to the Terms Of Service for the selected CA.

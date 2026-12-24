@@ -59,11 +59,11 @@ class ACMEv2 { // Communication with Let's Encrypt via ACME v2 protocol
 	public function loadAccountKey($account_key_pem){
 		if (PHP_MAJOR_VERSION<8 && $this->account_key) openssl_pkey_free($this->account_key);
 		if (false===($this->account_key=openssl_pkey_get_private($account_key_pem))){
-			throw new Exception('Could not load account key: '.$account_key_pem.' ('.$this->get_openssl_error().')');
+			throw new Exception('Could not load account key: ('.$this->get_openssl_error().')');
 		}
 
 		if (false===($details=openssl_pkey_get_details($this->account_key))){
-			throw new Exception('Could not get account key details: '.$account_key_pem.' ('.$this->get_openssl_error().')');
+			throw new Exception('Could not get account key details: ('.$this->get_openssl_error().')');
 		}
 
 		$this->bits=$details['bits'];
@@ -93,7 +93,19 @@ class ACMEv2 { // Communication with Let's Encrypt via ACME v2 protocol
 				);
 			break;
 			default:
-				throw new Exception('Unsupported key type! Must be RSA or EC key.');
+				if ($this->isMLDSAKey($details,$info)){
+					$this->sha_bits=0;
+					$this->jwk_header=array(
+						'alg'=>$info['alg'],
+						'jwk'=>array(
+							'alg'=>$info['alg'],
+							'kty'=>'AKP',
+							'pub'=>$this->base64url($info['pub'])
+						)
+					);
+				}else{
+					throw new Exception('Unsupported key type! Must be RSA, EC or MLDSA key.');
+				}
 			break;
 		}
 
@@ -109,6 +121,41 @@ class ACMEv2 { // Communication with Let's Encrypt via ACME v2 protocol
 				true
 			)
 		);
+	}
+
+	protected function isMLDSAKey($details,&$info=array()){
+		foreach(array('44','65','87') as $type){
+			if (isset($details['ml_dsa_'.$type]['pub_key'])){
+				$pub=$details['ml_dsa_'.$type]['pub_key'];
+				$alg='ML-DSA-'.$type;
+				$info=array('alg'=>$alg,'pub'=>$pub);
+				return true;
+			}
+		}
+
+		if (isset($details['key'])) {
+			$der=$this->pem2der($details['key']);
+			$params=array(
+				'30820532300b06096086480165030403110382052100'=>'ML-DSA-44',
+				'308207b2300b0609608648016503040312038207a100'=>'ML-DSA-65',
+				'30820a32300b060960864801650304031303820a2100'=>'ML-DSA-87'
+			);
+
+			$header=bin2hex(substr($der,0,22));
+
+			if (isset($params[$header]) && strlen($der)===hexdec(substr($header,4,4))+4){
+				$info=array('alg'=>$params[$header],'pub'=>substr($der,22));
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	protected function pem2der($pem) {
+		return base64_decode(implode('',array_slice(
+			array_map('trim',explode("\n",trim($pem))),1,-1
+		)));
 	}
 
 	public function getAccountID(){
@@ -148,14 +195,12 @@ class ACMEv2 { // Communication with Let's Encrypt via ACME v2 protocol
 		return new ACME_Exception($type,$detail,$subproblems);
 	}
 
-	protected function get_openssl_error(){
-		$out=array();
-		$arr=error_get_last();
-		if (is_array($arr)){
-			$out[]=$arr['message'];
+	protected function get_openssl_error() {
+		$out='';
+		while($e=openssl_error_string()){
+			$out=$e;
 		}
-		$out[]=openssl_error_string();
-		return implode(' | ',$out);
+		return $out;
 	}
 
 	protected function getAccount(){
@@ -251,7 +296,7 @@ class ACMEv2 { // Communication with Let's Encrypt via ACME v2 protocol
 			$protected64.'.'.$payload64,
 			$signature,
 			$this->account_key,
-			'SHA'.$this->sha_bits
+			$this->sha_bits===0?0:'SHA'.$this->sha_bits
 		)){
 			throw new Exception('Failed to sign payload !'.' ('.$this->get_openssl_error().')');
 		}
@@ -259,7 +304,7 @@ class ACMEv2 { // Communication with Let's Encrypt via ACME v2 protocol
 		return array(
 			'protected'=>$protected64,
 			'payload'=>$payload64,
-			'signature'=>$this->base64url($this->jwk_header['alg'][0]=='R'?$signature:$this->asn2signature($signature,ceil($this->bits/8)))
+			'signature'=>$this->base64url($this->jwk_header['alg'][0]=='E'?$this->asn2signature($signature,ceil($this->bits/8)):$signature)
 		);
 	}
 
@@ -323,7 +368,7 @@ class ACMEv2 { // Communication with Let's Encrypt via ACME v2 protocol
 		}
 
 		$method=$data===false?'HEAD':($data===null?'GET':'POST');
-		$user_agent='ACMECert v3.9.0 (+https://github.com/skoerfgen/ACMECert)';
+		$user_agent='ACMECert v3.10.0 (+https://github.com/skoerfgen/ACMECert)';
 		$header=($data===null||$data===false)?array():array('Content-Type: application/jose+json');
 		if ($this->psr_client===null){
 			if ($this->ch) {

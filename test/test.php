@@ -1,6 +1,7 @@
 <?php
 
 echo 'PHP Version: '.PHP_VERSION,"\n";
+echo 'OpenSSL Version: '.OPENSSL_VERSION_TEXT,"\n";
 
 require 'ACMECert.php';
 use skoerfgen\ACMECert\ACMECert;
@@ -22,6 +23,9 @@ $keys=array(
 	'P-256'=>'EC',
 	'P-384'=>'EC',
 	'P-521'=>'EC',
+	'ML-DSA-44'=>'MLDSA',
+	'ML-DSA-65'=>'MLDSA',
+	'ML-DSA-87'=>'MLDSA',
 );
 
 $domain_config=array(
@@ -66,7 +70,11 @@ $handler=function($opts) use ($ac){
 			};
 		break;
     case 'tls-alpn-01':
-			file_put_contents('some_private_key.pem',$ac->generateRSAKey());
+			if (PHP_VERSION_ID<80400){
+				file_put_contents('some_private_key.pem',$ac->generateRSAKey());
+			}else{
+				file_put_contents('some_private_key.pem',$ac->generateMLDSAKey());
+			}
 			$cert=$ac->generateALPNCertificate('file://'.'some_private_key.pem',$opts['domain'],$opts['value']);
       echo '-> Set ALPN certificate -> '.$opts['value'],"\n";
 			echo $cert;
@@ -98,9 +106,9 @@ $handler=function($opts) use ($ac){
 $k=0;
 foreach($keys as $size=>$type){
 	if (PHP_VERSION_ID<70100 && $type==='EC') continue;
+	if (PHP_VERSION_ID<80400 && $type==='MLDSA') continue;
 	open('Generate '.$type.' '.$size.' Key ('.($k===0?'Register':'Account Key Rollover').') + EAB + Generate Certificate');
 	$key=$ac->{'generate'.$type.'Key'}($size);
-	echo $key;
 	if ($k===0) {
 		$ac->loadAccountKey($key);
 		$ret=$ac->register(true);

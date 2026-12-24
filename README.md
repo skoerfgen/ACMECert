@@ -810,7 +810,11 @@ public array ACMECert::getCertificateChains ( mixed $pem, array $domain_config, 
 ###### Return Values
 > Returns an array of PEM encoded certificate chains.
 >
-> The keys of the returned array correspond to the issuer `Common Name` (CN) of the topmost (closest to the root certificate) intermediate certificate.
+> The keys of the returned array are derived from the topmost certificate in each chain, in the following order of preference:
+>
+> 1. Issuer Common Name (`CN`)
+> 2. Issuer authorityKeyIdentifier (Merkle Tree Certificates (MTCs))
+> 3. SHA-256 fingerprint of the certificate
 >
 > The first element of the returned array is the default chain.
 ###### Errors/Exceptions

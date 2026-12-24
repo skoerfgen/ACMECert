@@ -770,9 +770,24 @@ class ACMECert extends ACMEv2 {
 	}
 
 	private function getTopIssuerLabel($chain){
-		$tmp=$this->splitChain($chain);
-		$info=$this->parseCertificate(end($tmp));
-		return isset($info['issuer']['CN'])?$info['issuer']['CN']:$info['serialNumber'];
+		$certs=$this->splitChain($chain);
+		$cert=end($certs);
+		$info=$this->parseCertificate($cert);
+
+		if (isset($info['issuer']['CN'])){
+			foreach((array)$info['issuer']['CN'] as $cn){
+				if (trim($cn)!=='') return $cn;
+			}
+		}
+
+		if (isset($info['extensions']['authorityKeyIdentifier'])){
+			$aki=trim($info['extensions']['authorityKeyIdentifier']);
+			if (stripos($aki,'keyid')===0) $aki=substr($aki,5);
+			$aki=str_replace(':','',$aki);
+			if ($aki) return strtolower($aki);
+		}
+
+		return hash('sha256',$this->pem2der($cert));
 	}
 
 	public function splitChain($chain){

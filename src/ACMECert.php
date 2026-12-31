@@ -286,18 +286,20 @@ class ACMECert extends ACMEv2 {
 			if (PHP_MAJOR_VERSION<8) openssl_free_key($key);
 			$this->log('Generating CSR');
 			$csr=$this->generateCSR($pem,$domains);
-		}elseif(openssl_csr_get_subject($pem)){ // CSR detected
+		}elseif(false!==openssl_csr_get_subject($pem)){ // CSR detected
 			$this->log('Using provided CSR');
 			if (0===strpos($pem,'file://')) {
+				if (PHP_MAJOR_VERSION>=7) error_clear_last();
 				$csr=file_get_contents(substr($pem,7));
 				if (false===$csr) {
-					throw new Exception('Failed to read CSR from '.$pem.' ('.$this->get_openssl_error().')');
+					$error=error_get_last();
+					throw new Exception('Failed to read CSR from '.$pem.' ('.(isset($error['message'])?$error['message']:'Unknown error').')');
 				}
 			}else{
 				$csr=$pem;
 			}
 		}else{
-			throw new Exception('Could not load Private Key or CSR ('.$this->get_openssl_error().'): '.$pem);
+			throw new Exception('Could not load Private Key or CSR ('.$this->get_openssl_error().')');
 		}
 
 		$this->log('Finalizing Order');
@@ -322,11 +324,11 @@ class ACMECert extends ACMEv2 {
 		$default_chain=$this->getCertificateChain($pem,$domain_config,$callback,$settings);
 
 		$out=array();
-		$out[$this->getTopIssuerCN($default_chain)]=$default_chain;
+		$out[$this->getTopIssuerLabel($default_chain)]=$default_chain;
 
 		foreach($this->alternate_chains as $link){
 			$chain=$this->request_certificate(array('certificate'=>$link),true);
-			$out[$this->getTopIssuerCN($chain)]=$chain;
+			$out[$this->getTopIssuerLabel($chain)]=$chain;
 		}
 
 		$this->log('Received '.count($out).' chain(s): '.implode(', ',array_keys($out)));
@@ -335,7 +337,11 @@ class ACMECert extends ACMEv2 {
 
 	public function generateCSR($domain_key_pem,$domains){
 		if (false===($domain_key=openssl_pkey_get_private($domain_key_pem))){
-			throw new Exception('Could not load domain key: '.$domain_key_pem.' ('.$this->get_openssl_error().')');
+			throw new Exception('Could not load domain key ('.$this->get_openssl_error().')');
+		}
+
+		if (false===($details=openssl_pkey_get_details($domain_key))){
+			throw new Exception('Could not get domain key details: ('.$this->get_openssl_error().')');
 		}
 
 		$fn=$this->tmp_ssl_cnf($domains);
@@ -347,7 +353,7 @@ class ACMECert extends ACMEv2 {
 		$csr=openssl_csr_new($dn,$domain_key,array(
 			'config'=>$fn,
 			'req_extensions'=>'SAN',
-			'digest_alg'=>'sha512'
+			'digest_alg'=>$this->isMLDSAKey($details)?'null':'sha512'
 		));
 		unlink($fn);
 		if (PHP_MAJOR_VERSION<8) openssl_free_key($domain_key);
@@ -365,15 +371,67 @@ class ACMECert extends ACMEv2 {
 	private function generateKey($opts){
 		$fn=$this->tmp_ssl_cnf();
 		$config=array('config'=>$fn)+$opts;
-		if (false===($key=openssl_pkey_new($config))){
-			throw new Exception('Could not generate new private key ! ('.$this->get_openssl_error().')');
+
+		try {
+			if (false===($key=openssl_pkey_new($config))){
+				throw new Exception('Could not generate new private key ! ('.$this->get_openssl_error().')');
+			}
+			if (false===openssl_pkey_export($key,$pem,null,$config)){
+				throw new Exception('Could not export private key ! ('.$this->get_openssl_error().')');
+			}
+		}finally{
+			unlink($fn);
 		}
-		if (false===openssl_pkey_export($key,$pem,null,$config)){
-			throw new Exception('Could not export private key ! ('.$this->get_openssl_error().')');
-		}
-		unlink($fn);
+
 		if (PHP_MAJOR_VERSION<8) openssl_free_key($key);
 		return $pem;
+	}
+
+	public function generateMLDSAKey($parameter_set='ML-DSA-44'){
+		$map=array(
+			'ML-DSA-44'=>array('44','1'),
+			'ML-DSA-65'=>array('65','2'),
+			'ML-DSA-87'=>array('87','3')
+		);
+		if (!isset($map[$parameter_set])) throw new Exception('Invalid parameter_set "'.$parameter_set.'", use ML-DSA-44, ML-DSA-65 or ML-DSA-87 instead.');
+		list($n,$id)=$map[$parameter_set];
+
+		if (defined('OPENSSL_KEYTYPE_ML_DSA_'.$n)){
+			return $this->generateKey(array(
+				'private_key_type'=>constant('OPENSSL_KEYTYPE_ML_DSA_'.$n)
+			));
+		}
+		if (PHP_VERSION_ID<80400){
+			throw new Exception('At least PHP 8.4 (with OpenSSL >= 3.5) needed to generate ML-DSA keys !');
+		}
+		// Workaround for PHP versions that lack native ML-DSA key generation constants, even though the underlying OpenSSL library supports ML-DSA.
+		$der=hex2bin(
+			'3034'.                   // SEQUENCE, 52 bytes
+			'020100'.                 // Version 0
+			'300b'.                   // AlgorithmIdentifier, 11 bytes
+			'0609'.                   // Object Identifier, 9 bytes
+			'60864801650304031'.$id.  // ML-DSA OID
+			'0422'.                   // OCTET STRING, 34 bytes
+			'8020'                    // Seed [0], 32 bytes
+		).random_bytes(32);
+
+		$pem="-----BEGIN PRIVATE KEY-----\n"
+			.chunk_split(base64_encode($der),64,"\n")
+			. "-----END PRIVATE KEY-----\n";
+		$key=openssl_pkey_get_private($pem);
+		if (false===$key){
+			throw new Exception('Could not generate new private key ! ('.$this->get_openssl_error().')');
+		}
+		$fn=$this->tmp_ssl_cnf();
+		try {
+			$ret=openssl_pkey_export($key,$private,null,array('config'=>$fn));
+		}finally{
+			unlink($fn);
+		}
+		if (!$ret){
+			throw new Exception('Could not export private key ! ('.$this->get_openssl_error().')');
+		}
+		return $private;
 	}
 
 	public function generateRSAKey($bits=3072){
@@ -434,11 +492,19 @@ class ACMECert extends ACMEv2 {
 		$domains=array($domain);
 		$csr=$this->generateCSR($domain_key_pem,$domains);
 
+		if (false===($domain_key=openssl_pkey_get_private($domain_key_pem))){
+			throw new Exception('Could not load domain key ('.$this->get_openssl_error().')');
+		}
+
+		if (false===($details=openssl_pkey_get_details($domain_key))){
+			throw new Exception('Could not get key details ('.$this->get_openssl_error().')');
+		}
+
 		$fn=$this->tmp_ssl_cnf($domains,'1.3.6.1.5.5.7.1.31=critical,DER:0420'.$token."\n");
 		$config=array(
 			'config'=>$fn,
 			'x509_extensions'=>'SAN',
-			'digest_alg'=>'sha512'
+			'digest_alg'=>$this->isMLDSAKey($details)?'null':'sha512'
 		);
 		$cert=openssl_csr_sign($csr,null,$domain_key_pem,1,$config);
 		unlink($fn);
@@ -517,16 +583,16 @@ class ACMECert extends ACMEv2 {
 			throw new Exception('authorityKeyIdentifier missing');
 		}
 
-		$aki=trim($ret['extensions']['authorityKeyIdentifier']);
-		if (stripos($aki,'keyid')===0) $aki=substr($aki,5);
-		$aki=hex2bin(str_replace(':','',$aki));
-		if (!$aki) throw new Exception('Failed to parse authorityKeyIdentifier');
+		if (false===($aki=$this->getAKI($ret))){
+			throw new Exception('Failed to parse authorityKeyIdentifier');
+		}
+		$aki=hex2bin($aki);
 
 		if (!isset($ret['serialNumberHex'])) {
 			throw new Exception('serialNumberHex missing');
 		}
 		$ser=hex2bin(trim($ret['serialNumberHex']));
-		if (!$ser) throw new Exception('Failed to parse serialNumberHex');
+		if ($ser===false || $ser==='') throw new Exception('Failed to parse serialNumberHex');
 		if (ord($ser[0]) & 0x80) $ser="\x00".$ser;
 
 		return $this->base64url($aki).'.'.$this->base64url($ser);
@@ -659,8 +725,7 @@ class ACMECert extends ACMEv2 {
 
 		$chain=array();
 		foreach($this->splitChain($ret['body']) as $cert){
-			$info=$this->parseCertificate($cert);
-			$chain[]='['.$info['issuer']['CN'].']';
+			$chain[]='['.$this->getTopIssuerLabel($cert).']';
 		}
 
 		if (!$alternate) {
@@ -708,12 +773,6 @@ class ACMECert extends ACMEv2 {
 		return $fn;
 	}
 
-	private function pem2der($pem) {
-		return base64_decode(implode('',array_slice(
-			array_map('trim',explode("\n",trim($pem))),1,-1
-		)));
-	}
-
 	private function make_contacts_array($contacts){
 		if (!is_array($contacts)) {
 			$contacts=$contacts?array($contacts):array();
@@ -723,10 +782,33 @@ class ACMECert extends ACMEv2 {
 		},$contacts);
 	}
 
-	private function getTopIssuerCN($chain){
-		$tmp=$this->splitChain($chain);
-		$ret=$this->parseCertificate(end($tmp));
-		return $ret['issuer']['CN'];
+	private function getAKI($info){
+		if (!isset($info['extensions']['authorityKeyIdentifier'])) return false;
+
+		$aki=trim($info['extensions']['authorityKeyIdentifier']);
+		$aki=substr($aki,0,strcspn($aki,"\r\n"));
+		if (stripos($aki,'keyid')===0) $aki=substr($aki,5);
+		$aki=strtolower(str_replace(':','',$aki));
+
+		if ($aki==='' || strlen($aki)%2 || strspn($aki,'0123456789abcdef')!==strlen($aki)) return false;
+
+		return $aki;
+	}
+
+	private function getTopIssuerLabel($chain){
+		$certs=$this->splitChain($chain);
+		$cert=end($certs);
+		$info=$this->parseCertificate($cert);
+
+		if (isset($info['issuer']['CN'])){
+			foreach((array)$info['issuer']['CN'] as $cn){
+				if (trim($cn)!=='') return $cn;
+			}
+		}
+
+		if (false!==($aki=$this->getAKI($info))) return $aki;
+
+		return hash('sha256',$this->pem2der($cert));
 	}
 
 	public function splitChain($chain){

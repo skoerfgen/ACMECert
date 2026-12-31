@@ -404,9 +404,13 @@ class ACMEv2 { // Communication with Let's Encrypt via ACME v2 protocol
 					)
 				);
 				$took=microtime(true);
+				if (PHP_MAJOR_VERSION>=7) error_clear_last();
 				$body=file_get_contents($url,false,stream_context_create($opts));
 				$took=round(microtime(true)-$took,2).'s';
-				if ($body===false) throw new Exception('HTTP Request Error: '.$this->get_openssl_error());
+				if ($body===false){
+					$error=error_get_last();
+					throw new Exception('HTTP Request Error: '.(isset($error['message'])?$error['message']:'Unknown error'));
+				}
 				if (PHP_VERSION_ID>=80400){
 					$http_response_header=http_get_last_response_headers();
 				}
